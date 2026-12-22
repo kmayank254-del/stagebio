@@ -1,0 +1,52 @@
+{
+  "entities": {
+    "ArtistPage": {
+      "title": "Artist Bio & Smart-Link Page",
+      "description": "A creator's link-in-bio page with featured Spotify/YouTube embed, multi-platform music smart-links, and custom links.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of page owner", "maxLength": 128 },
+        "handle": { "type": "string", "description": "Unique lowercase handle without @", "maxLength": 30, "pattern": "^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$" },
+        "displayName": { "type": "string", "description": "Public artist or creator name", "maxLength": 80 },
+        "tagline": { "type": "string", "description": "Short role or genre subtitle", "maxLength": 140 },
+        "bio": { "type": "string", "description": "Short artist introduction", "maxLength": 500 },
+        "avatarInitials": { "type": "string", "description": "Monogram initials when no avatar URL is set", "maxLength": 4 },
+        "avatarUrl": { "type": "string", "description": "Optional HTTPS image URL", "maxLength": 500 },
+        "theme": { "type": "string", "description": "obsidian | crimson | emerald | paper", "maxLength": 20 },
+        "featuredTitle": { "type": "string", "description": "Heading above featured embed player", "maxLength": 120 },
+        "featuredUrl": { "type": "string", "description": "Spotify or YouTube URL for featured player", "maxLength": 500 },
+        "releasesJson": { "type": "string", "description": "JSON array of multi-platform Music Smart-Link releases", "maxLength": 12000 },
+        "linksJson": { "type": "string", "description": "JSON array of custom profile links", "maxLength": 8000 },
+        "isPublished": { "type": "boolean", "description": "Publicly visible at /@handle when true" },
+        "createdAt": { "type": "string", "description": "Creation server timestamp" },
+        "updatedAt": { "type": "string", "description": "Last update server timestamp" }
+      },
+      "required": [
+        "ownerId", "handle", "displayName", "tagline", "bio", "avatarInitials",
+        "avatarUrl", "theme", "featuredTitle", "featuredUrl", "releasesJson",
+        "linksJson", "isPublished", "createdAt", "updatedAt"
+      ]
+    },
+    "HandleReservation": {
+      "title": "Handle Reservation",
+      "description": "Enforces globally unique /@handle ownership across creators.",
+      "type": "object",
+      "properties": {
+        "handle": { "type": "string", "description": "Reserved lowercase handle", "maxLength": 30, "pattern": "^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$" },
+        "ownerId": { "type": "string", "description": "Firebase Auth UID owning this handle", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Reservation server timestamp" }
+      },
+      "required": ["handle", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/pages/{userId}": {
+      "schema": "ArtistPage",
+      "description": "Per-creator bio and smart-link page keyed by owner UID; client write/read by owner, public views served by backend when isPublished == true."
+    },
+    "/handles/{handle}": {
+      "schema": "HandleReservation",
+      "description": "Unique handle index mapping handle -> ownerId."
+    }
+  }
+}

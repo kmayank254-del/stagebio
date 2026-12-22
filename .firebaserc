@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "apt-spot-cskhn",
+    "production": "apt-spot-cskhn"
+  }
+}

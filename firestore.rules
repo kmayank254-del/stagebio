@@ -1,0 +1,137 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection pages (ID: {userId} == request.auth.uid) ->
+//    ownerId: string (immutable, == userId, 1..128),
+//    handle: string (3..30, ^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$),
+//    displayName: string (1..80), tagline: string (0..140), bio: string (0..500),
+//    avatarInitials: string (1..4), avatarUrl: string (0..500, empty or http/https),
+//    theme: string ('obsidian'|'crimson'|'emerald'|'paper'),
+//    featuredTitle: string (0..120), featuredUrl: string (0..500, empty or http/https),
+//    releasesJson: string (2..12000), linksJson: string (2..8000),
+//    isPublished: bool, createdAt: timestamp (immutable, == request.time on create),
+//    updatedAt: timestamp (== request.time)
+// 2. Collection handles (ID: {handle}) ->
+//    handle: string (immutable, == handle, 3..30),
+//    ownerId: string (immutable, == request.auth.uid, 1..128),
+//    createdAt: timestamp (immutable, == request.time)
+//
+// Access Matrix:
+// Public profile views (/@handle) are served by the backend (server.js via Firebase Admin SDK)
+// only when isPublished == true. Direct client Web SDK rules enforce strict 1-to-1 ownership
+// between a signed-in creator's /pages/{uid} and /handles/{handle} reservation:
+// - pages/{userId}: get: isOwner(userId); list: false;
+//   create/update: isOwner(userId) + schema/size bounds + two-sided handle reservation proof via existsAfter/getAfter;
+//   delete: isOwner(userId) + handle reservation deleted in same batch.
+// - handles/{handle}: get: isAuthenticated() (single-handle availability check, contains no PII); list: false;
+//   create: isAuthenticated() + ownerId == auth.uid + paired /pages/{auth.uid} points to handle (prevents handle squatting);
+//   update: false;
+//   delete: isAuthenticated() && resource.data.ownerId == auth.uid && paired page deleted or switched to a new handle.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidHandleString(h) {
+      return h is string && h.size() >= 3 && h.size() <= 30 && h.matches("^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$");
+    }
+
+    function isValidOptionalUrl(u) {
+      return u is string && u.size() <= 500 && (u == "" || u.matches("^https://.*") || u.matches("^http://.*"));
+    }
+
+    function isValidPage(data) {
+      return hasRequiredFields([
+          'ownerId', 'handle', 'displayName', 'tagline', 'bio', 'avatarInitials',
+          'avatarUrl', 'theme', 'featuredTitle', 'featuredUrl', 'releasesJson',
+          'linksJson', 'isPublished', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'handle', 'displayName', 'tagline', 'bio', 'avatarInitials',
+          'avatarUrl', 'theme', 'featuredTitle', 'featuredUrl', 'releasesJson',
+          'linksJson', 'isPublished', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidHandleString(data.handle)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.tagline is string && data.tagline.size() <= 140
+        && data.bio is string && data.bio.size() <= 500
+        && data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4
+        && isValidOptionalUrl(data.avatarUrl)
+        && data.theme in ['obsidian', 'crimson', 'emerald', 'paper']
+        && data.featuredTitle is string && data.featuredTitle.size() <= 120
+        && isValidOptionalUrl(data.featuredUrl)
+        && data.releasesJson is string && data.releasesJson.size() >= 2 && data.releasesJson.size() <= 12000
+        && data.linksJson is string && data.linksJson.size() >= 2 && data.linksJson.size() <= 8000
+        && data.isPublished is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidHandleDoc(data, handleId) {
+      return hasRequiredFields(['handle', 'ownerId', 'createdAt'])
+        && hasOnlyAllowedFields(['handle', 'ownerId', 'createdAt'])
+        && isValidHandleString(handleId)
+        && data.handle == handleId
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.createdAt == request.time;
+    }
+
+    match /pages/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && request.resource.data.createdAt == request.time
+        && isValidPage(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle))
+        && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle)).data.ownerId == request.auth.uid;
+      allow update: if isOwner(userId)
+        && isValidPage(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && existsAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle))
+        && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handle)).data.ownerId == request.auth.uid
+        && (
+          request.resource.data.handle == resource.data.handle
+          || !existsAfter(/databases/$(database)/documents/handles/$(resource.data.handle))
+        );
+      allow delete: if isOwner(userId)
+        && !existsAfter(/databases/$(database)/documents/handles/$(resource.data.handle));
+    }
+
+    match /handles/{handle} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidHandleDoc(request.resource.data, handle)
+        && existsAfter(/databases/$(database)/documents/pages/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/pages/$(request.auth.uid)).data.handle == handle;
+      allow update: if false;
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && (
+          !existsAfter(/databases/$(database)/documents/pages/$(request.auth.uid))
+          || getAfter(/databases/$(database)/documents/pages/$(request.auth.uid)).data.handle != handle
+        );
+    }
+  }
+}

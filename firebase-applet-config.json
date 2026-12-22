@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyCN7x8EN646QDJMkF6qg05yRbL3ZiYCjjM",
+  "appId": "1:397467625021:web:374aa1d2af66812840ac54",
+  "authDomain": "apt-spot-cskhn.firebaseapp.com",
+  "messagingSenderId": "397467625021",
+  "projectId": "apt-spot-cskhn",
+  "projectNumber": "397467625021",
+  "storageBucket": "apt-spot-cskhn.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "stagebio-db"
+}
